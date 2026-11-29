@@ -16,17 +16,18 @@ from uuid import uuid4
 import click
 from dotenv import load_dotenv
 from flask import Flask, abort, g, jsonify, request, send_file, send_from_directory, session
-from PIL import Image, UnidentifiedImageError
-from sqlalchemy import select, text, event
+from PIL import Image, ImageOps, UnidentifiedImageError
+from sqlalchemy import delete, select, text, event
 from sqlalchemy.exc import IntegrityError, OperationalError
 from werkzeug.exceptions import HTTPException
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from .models import Ad, Calibration, Observation, Study, StudyAd, User, db, utcnow
-from .metrics import QUADRANTS, quadrant_times
+from .metrics import QUADRANTS, cell_position, quadrant_times
 from .vision import Vision
 
 ROOT = Path(__file__).resolve().parents[1]
+MAX_IMAGE_BYTES = 6 * 1024 * 1024
 load_dotenv(ROOT / '.env')
 
 
@@ -47,7 +48,7 @@ def create_app(config=None):
         SECRET_KEY=secret,
         SQLALCHEMY_DATABASE_URI=os.getenv('DATABASE_URL', 'sqlite:///' + str(ROOT / '.local' / 'neuroia.sqlite')),
         SQLALCHEMY_ENGINE_OPTIONS={'pool_pre_ping': True, 'connect_args': {'connect_timeout': 5}},
-        MAX_CONTENT_LENGTH=6*1024*1024,
+        MAX_CONTENT_LENGTH=MAX_IMAGE_BYTES + 64 * 1024,  # Incluye la cabecera multipart.
         SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE='Lax',
         SESSION_COOKIE_SECURE=os.getenv('APP_ENV') == 'production',
         PERMANENT_SESSION_LIFETIME=28800,
@@ -138,6 +139,8 @@ def create_app(config=None):
     @app.errorhandler(HTTPException)
     def http_error(error):
         if request.path.startswith('/api/'):
+            if error.code == 413 and request.path.startswith('/api/ads'):
+                return jsonify(error='La imagen supera el límite de 6 MB.'), 413
             return jsonify(error=error.description), error.code
         return error
 
@@ -242,20 +245,69 @@ def create_app(config=None):
     @app.route('/api/ads/<int:aid>', methods=['PATCH'])
     @auth
     def save_ad(aid=None):
-        data = payload()
         ad = db.get_or_404(Ad, aid) if aid else Ad(owner_id=g.user.id)
         if ad.owner_id != g.user.id:
             abort(403)
+        multipart = request.mimetype == 'multipart/form-data'
+        data = request.form if multipart else payload()
         ad.title = string(data, 'title', 140)
         ad.description = string(data, 'description', 500, False)
         color = data.get('color', '#c7f36b')
         active = data.get('active', True)
+        if multipart and active in ('true', 'false'):
+            active = active == 'true'
         if not isinstance(color, str) or not re.fullmatch(r'#[0-9a-fA-F]{6}', color) or type(active) is not bool:
             problem('Color o estado inválido.')
         ad.color, ad.active = color, active
+        if multipart:
+            ad.image = store_image()
         db.session.add(ad)
         db.session.commit()
         return jsonify(ad.public()), 200 if aid else 201
+
+    @app.delete('/api/ads/<int:aid>')
+    @auth
+    def delete_ad(aid):
+        ad = db.session.scalar(select(Ad).where(Ad.id == aid).with_for_update())
+        if ad is None:
+            abort(404)
+        if ad.owner_id != g.user.id:
+            abort(403)
+        filename = ad.image
+        db.session.delete(ad)
+        db.session.commit()
+        if filename and not db.session.scalar(select(StudyAd.id).where(StudyAd.image == filename).limit(1)):
+            try:
+                (Path(app.config['UPLOAD_DIR']) / filename).unlink(missing_ok=True)
+            except OSError:
+                app.logger.warning('No se pudo retirar del disco la imagen del anuncio eliminado %s.', aid)
+        return '', 204
+
+    def store_image():
+        f = request.files.get('image')
+        if not f:
+            problem('Selecciona una imagen.')
+        f.stream.seek(0, os.SEEK_END)
+        if f.stream.tell() > MAX_IMAGE_BYTES:
+            problem('La imagen supera el límite de 6 MB.', 413)
+        f.stream.seek(0)
+        try:
+            with Image.open(f.stream) as image:
+                if image.format not in ('JPEG', 'PNG', 'WEBP'):
+                    problem('Formato incompatible. Usa JPG, PNG o WEBP.')
+                if image.width * image.height > 20_000_000:
+                    problem('La imagen supera el límite de 20 megapíxeles.')
+                image = ImageOps.exif_transpose(image).convert('RGBA')
+                image.thumbnail((1920, 1920))
+                background = Image.new('RGB', image.size, 'black')
+                background.paste(image, mask=image.getchannel('A'))
+        except Image.DecompressionBombError:
+            problem('La imagen supera el límite de 20 megapíxeles.')
+        except (UnidentifiedImageError, OSError, SyntaxError, ValueError):
+            problem('Imagen dañada o incompatible. Usa JPG, PNG o WEBP.')
+        filename = uuid4().hex + '.jpg'
+        background.save(Path(app.config['UPLOAD_DIR']) / filename, 'JPEG', quality=90)
+        return filename
 
     @app.post('/api/ads/<int:aid>/image')
     @auth
@@ -263,20 +315,7 @@ def create_app(config=None):
         ad = db.get_or_404(Ad, aid)
         if ad.owner_id != g.user.id:
             abort(403)
-        f = request.files.get('image')
-        if not f:
-            problem('Selecciona una imagen.')
-        try:
-            with Image.open(f.stream) as image:
-                if image.format not in ('JPEG', 'PNG', 'WEBP') or image.width*image.height > 20000000:
-                    problem('Usa JPG, PNG o WEBP de hasta 20 megapíxeles.')
-                image = image.convert('RGB')
-                image.thumbnail((1920, 1920))
-                filename = uuid4().hex + '.jpg'
-                image.save(Path(app.config['UPLOAD_DIR']) / filename, 'JPEG', quality=90)
-        except (UnidentifiedImageError, OSError, Image.DecompressionBombError):
-            problem('Archivo de imagen inválido.')
-        ad.image = filename
+        ad.image = store_image()
         db.session.commit()
         return jsonify(ad.public())
 
@@ -299,33 +338,66 @@ def create_app(config=None):
             q = q.where(Study.owner_id == g.user.id)
         return jsonify([s.public() for s in db.session.scalars(q).unique()])
 
+    def selected_ads(ids):
+        if not isinstance(ids, list) or not 1 <= len(ids) <= 4 or any(type(i) is not int for i in ids) or len(set(ids)) != len(ids):
+            problem('Selecciona de uno a cuatro anuncios diferentes.')
+        selected = list(db.session.scalars(select(Ad).where(
+            Ad.id.in_(ids), Ad.owner_id == g.user.id, Ad.active.is_(True)).with_for_update(read=True)))
+        if len(selected) != len(ids):
+            problem('Uno de los anuncios no está disponible.', 403)
+        by_id = {ad.id: ad for ad in selected}
+        return [by_id[aid] for aid in ids]
+
+    def save_slots(study, ads):
+        study.layout_columns = len(ads) if len(ads) <= 3 else 2
+        for position, ad in enumerate(ads):
+            db.session.add(StudyAd(study_id=study.id, ad_id=ad.id, position=position, title=ad.title,
+                                   description=ad.description, color=ad.color, image=ad.image))
+
     @app.post('/api/studies')
     @auth
     def create_study():
         data = payload()
-        ids = data.get('ad_ids')
-        if not isinstance(ids, list) or not 1 <= len(ids) <= 4 or any(type(i) is not int for i in ids) or len(set(ids)) != len(ids):
-            problem('Selecciona de uno a cuatro anuncios diferentes.')
-        selected = list(db.session.scalars(select(Ad).where(Ad.id.in_(ids), Ad.owner_id == g.user.id, Ad.active.is_(True))))
-        if len(selected) != len(ids):
-            problem('Uno de los anuncios no está disponible.', 403)
+        ads = selected_ads(data.get('ad_ids'))
         emotions = data.get('with_emotions', True)
         if type(emotions) is not bool:
             problem('Modo de expresiones inválido.')
         s = Study(owner_id=g.user.id, name=string(data, 'name', 140), with_emotions=emotions)
         db.session.add(s)
         db.session.flush()
-        for position, aid in enumerate(ids):
-            a = next(a for a in selected if a.id == aid)
-            db.session.add(StudyAd(study_id=s.id, ad_id=a.id, position=position, title=a.title,
-                                   description=a.description, color=a.color, image=a.image))
+        save_slots(s, ads)
         db.session.commit()
         return jsonify(s.public()), 201
+
+    @app.patch('/api/studies/<int:sid>/ads')
+    @auth
+    def update_study_ads(sid):
+        s = get_study(sid, lock=True, write=True)
+        if s.status != 'draft':
+            problem('Solo se pueden cambiar los anuncios antes de calibrar.', 409)
+        ads = selected_ads(payload().get('ad_ids'))
+        for slot in s.slots:
+            db.session.delete(slot)
+        db.session.flush()
+        save_slots(s, ads)
+        db.session.commit()
+        return jsonify(s.public())
 
     @app.get('/api/studies/<int:sid>')
     @auth
     def study(sid):
         return jsonify(get_study(sid).public())
+
+    @app.delete('/api/studies/<int:sid>')
+    @auth
+    def delete_study(sid):
+        study = get_study(sid, lock=True, write=True)
+        if study.status == 'running':
+            problem('Finaliza la sesión en curso antes de eliminarla.', 409)
+        db.session.execute(delete(Observation).where(Observation.study_id == sid))
+        db.session.delete(study)
+        db.session.commit()
+        return '', 204
 
     @app.get('/api/vision/status')
     @auth
@@ -402,7 +474,7 @@ def create_app(config=None):
     @auth
     def calibration_finish(sid):
         import numpy as np
-        from mirada.calibracion import Calibracion
+        from mirada.calibracion import Calibracion, OBJETIVOS
         s = get_study(sid, lock=True, write=True)
         c = s.calibration
         if s.status != 'calibrating' or not c:
@@ -414,6 +486,19 @@ def create_app(config=None):
                 [np.median(c.samples[str(i)], axis=0) for i in range(9)])
         except ValueError as e:
             problem(str(e))
+        # Evalúa cada dirección dejando fuera, por turno, el punto que se predice.
+        # Una calibración útil debe predecir mejor que mirar siempre al centro.
+        targets = np.asarray(OBJETIVOS)
+        design = np.column_stack((np.ones(len(targets)), (fit.muestras - fit.media) / fit.escala))
+        predictions = []
+        for index, row in enumerate(design):
+            keep = np.arange(len(targets)) != index
+            coeff, _, rank, _ = np.linalg.lstsq(design[keep], targets[keep], rcond=None)
+            if rank < 3:
+                problem('Falta señal consistente en ambas direcciones. Repite la calibración.')
+            predictions.append(row @ coeff)
+        if np.any(np.mean((predictions - targets) ** 2, axis=0) >= np.var(targets, axis=0)):
+            problem('La mirada no siguió los puntos de forma consistente. Repite la calibración siguiendo cada punto con los ojos.')
         c.mean, c.scale, c.coefficients = fit.media.tolist(), fit.escala.tolist(), fit.coeficientes.tolist()
         c.completed_at = utcnow()
         s.status = 'ready'
@@ -424,6 +509,8 @@ def create_app(config=None):
     @auth
     def start(sid):
         s = get_study(sid, lock=True, write=True)
+        if not s.slots:
+            problem('Selecciona al menos un anuncio antes de comenzar.', 409)
         if s.status != 'ready' or not s.calibration or not s.calibration.coefficients:
             problem('Completa la calibración antes de comenzar.', 409)
         s.status, s.started_at = 'running', utcnow()
@@ -459,9 +546,7 @@ def create_app(config=None):
             xy = np.r_[1., (np.array(result['iris'])-c.mean)/c.scale] @ np.array(c.coefficients)
             if np.isfinite(xy).all() and ((xy >= 0) & (xy <= 1)).all():
                 x, y = map(float, xy)
-                n = len(s.slots)
-                position = 0 if n == 1 else min(int(x*2), 1) if n == 2 else min(int(y*2), 1)*2+min(int(x*2), 1)
-                # Con tres anuncios, el cuarto cuadrante queda fuera de contenido.
+                position = cell_position(x, y, s.columns, math.ceil(len(s.slots) / s.columns))
                 slot = next((a for a in s.slots if a.position == position), None)
                 if slot is None:
                     reason = 'sin_anuncio'
@@ -494,13 +579,13 @@ def create_app(config=None):
     def result(s):
         observations = list(db.session.scalars(select(Observation).where(Observation.study_id == s.id).order_by(Observation.seq)))
         total = sum(o.estimated_seconds for o in observations)
-        zones = quadrant_times(observations, s.slots)
+        zones = quadrant_times(observations, s.slots, s.columns)
         ads = []
         for a in s.slots:
-            rows = [o for o in observations if o.study_ad_id == a.id]
+            rows = [o for o in observations if o.study_ad_id == a.id and o.valid]
             seconds = sum(o.estimated_seconds for o in rows)
             ads.append(dict(**a.public(), seconds=round(seconds, 2), samples=len(rows),
-                            points=[dict(x=o.x, y=o.y) for o in rows if o.valid],
+                            points=[dict(x=o.x, y=o.y) for o in rows],
                             quadrant_seconds=round(sum(zones[a.id]), 2),
                             quadrants=[dict(key=key, label=label, seconds=round(duration, 2))
                                        for (key, label), duration in zip(QUADRANTS, zones[a.id])],
@@ -522,10 +607,25 @@ def create_app(config=None):
     def results(sid):
         return jsonify(result(get_study(sid)))
 
+    def exportable_study(sid):
+        s = get_study(sid)
+        if s.export_block_reason:
+            problem(s.export_block_reason, 409)
+        return s
+
+    @app.get('/api/studies/<int:sid>/export.pdf')
+    @auth
+    def export_pdf(sid):
+        from .report import session_pdf
+        s = exportable_study(sid)
+        document = session_pdf(result(s), Path(app.config['UPLOAD_DIR']))
+        return send_file(document, mimetype='application/pdf', as_attachment=True,
+                         download_name=f'neuroia-sesion-{s.id}.pdf')
+
     @app.get('/api/studies/<int:sid>/export.csv')
     @auth
     def export(sid):
-        s = get_study(sid)
+        s = exportable_study(sid)
         buffer = io.StringIO()
         writer = csv.writer(buffer)
         writer.writerow(['secuencia', 'segundos_desde_inicio', 'anuncio_id', 'x_normalizada', 'y_normalizada', 'valida', 'motivo', 'expresion', 'confianza', 'segundos_estimados'])
@@ -536,7 +636,8 @@ def create_app(config=None):
 
     @app.cli.command('init-db')
     def init_db():
-        db.create_all()
+        from .schema import initialize_database
+        initialize_database(db)
         click.echo('Base de datos inicializada.')
 
     @app.cli.command('create-admin')

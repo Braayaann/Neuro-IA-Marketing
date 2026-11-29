@@ -1,12 +1,16 @@
 import React, { useState, useEffect, useRef } from "react";
+import { flushSync } from "react-dom";
 import { Camera, Check, Play, ShieldCheck, Square, Target } from "lucide-react";
 import { api, post } from "../api";
 import { EMO, REASONS, secs } from "../config";
 import { Brand, Button, ErrorBox } from "../components/ui";
+import { studyColumns } from "../layout";
 import { AdGrid } from "../components/AdGrid";
+import { StudyAdEditor } from "./Sessions";
 
-function Exhibition({ id, onExit, onBack }) {
+function Exhibition({ id, ownerId, ads, onAdSaved, onStudySaved, onExit, onBack, themeControl }) {
   const [study, setStudy] = useState(null),
+    [editingAds, setEditingAds] = useState(false),
     [error, setError] = useState(""),
     [stream, setStream] = useState(null),
     [captureReady, setCaptureReady] = useState(false),
@@ -28,6 +32,8 @@ function Exhibition({ id, onExit, onBack }) {
     startTime = useRef(0),
     inflight = useRef(null),
     display = useRef(),
+    calibrationArea = useRef(),
+    calibratedArea = useRef(null),
     streamRef = useRef(null);
   const targets = [0.12, 0.5, 0.88].flatMap((y) =>
     [0.12, 0.5, 0.88].map((x) => [x, y]),
@@ -85,11 +91,16 @@ function Exhibition({ id, onExit, onBack }) {
       }
       streamRef.current = s;
       setStream(s);
-      s.getVideoTracks()[0].addEventListener("ended", () => {
+      const track = s.getVideoTracks()[0];
+      track.addEventListener("mute", () => setCaptureReady(false));
+      track.addEventListener("unmute", () => {
+        if (streamRef.current === s) setCaptureReady(Boolean(video.current?.videoWidth));
+      });
+      track.addEventListener("ended", () => {
+        if (streamRef.current !== s) return;
         setCaptureReady(false);
-        setError(
-          "La cámara se desconectó. Detén la sesión y vuelve a conectar.",
-        );
+        setError("La cámara se desconectó. Durante la preparación, reconéctala y repite la calibración.");
+        setPhase((current) => current === "running" ? current : "setup");
         cancel.current = true;
       });
       setDevices(
@@ -112,7 +123,7 @@ function Exhibition({ id, onExit, onBack }) {
     }
   }
   async function frame() {
-    if (!streamRef.current?.active || !video.current?.videoWidth)
+    if (!streamRef.current?.active || streamRef.current.getVideoTracks()[0]?.muted || !video.current?.videoWidth)
       throw new Error("La cámara no está lista.");
     const c = canvas.current,
       v = video.current;
@@ -137,14 +148,24 @@ function Exhibition({ id, onExit, onBack }) {
     setError("");
     cancel.current = false;
     try {
-      if (display.current.requestFullscreen && !document.fullscreenElement)
-        await display.current.requestFullscreen();
+      if (display.current.requestFullscreen && !document.fullscreenElement) {
+        // Si el navegador deniega pantalla completa, se usa la misma ventana en ambas fases.
+        await display.current.requestFullscreen().catch(() => {});
+      }
+      if (cancel.current || !alive.current) return;
+      flushSync(() => {
+        setPhase("calibrating");
+        setTarget(0);
+        setCount(0);
+        setSample(null);
+      });
+      const area = calibrationArea.current.getBoundingClientRect();
+      calibratedArea.current = { width: Math.round(area.width), height: Math.round(area.height) };
       await post(`/studies/${id}/calibration/start`, {
-        width: window.innerWidth,
-        height: window.innerHeight,
+        ...calibratedArea.current,
         camera_id: camera,
       });
-      setPhase("calibrating");
+      setStudy((current) => ({ ...current, status: "calibrating" }));
       for (let i = 0; i < 9; i++) {
         if (cancel.current || !alive.current) return;
         setTarget(i);
@@ -172,7 +193,7 @@ function Exhibition({ id, onExit, onBack }) {
           );
       }
       const s = await post(`/studies/${id}/calibration/finish`);
-      if (alive.current) {
+      if (alive.current && !cancel.current) {
         setStudy(s);
         setPhase("ready");
         setSample(null);
@@ -189,11 +210,13 @@ function Exhibition({ id, onExit, onBack }) {
     }
   }
   async function run() {
+    if (startRequirements.length || busy) return;
     setError("");
     setBusy(true);
     try {
-      if (display.current.requestFullscreen && !document.fullscreenElement)
-        await display.current.requestFullscreen();
+      const track = streamRef.current?.getVideoTracks()[0];
+      if (track?.readyState !== "live" || track.muted)
+        throw new Error("Conecta una cámara con señal antes de iniciar.");
       const s = await post(`/studies/${id}/start`);
       setStudy(s);
       setPhase("running");
@@ -242,6 +265,11 @@ function Exhibition({ id, onExit, onBack }) {
   }
   useEffect(() => {
     const visibility = () => {
+      if (document.hidden && phase === "calibrating") {
+        cancel.current = true;
+        setPhase("setup");
+        setError("La calibración se interrumpió al ocultar la pestaña. Vuelve a iniciarla.");
+      }
       if (document.hidden && phase === "running") {
         cancel.current = true;
         setError(
@@ -261,9 +289,20 @@ function Exhibition({ id, onExit, onBack }) {
         if (phase === "calibrating" || phase === "ready") setPhase("setup");
       }
     };
+    const windowResize = () => {
+      if (!["ready", "calibrating", "running"].includes(phase) || !calibratedArea.current) return;
+      const header = display.current.querySelector(".exhibitheader").getBoundingClientRect();
+      if (Math.round(header.width) === calibratedArea.current.width &&
+          Math.round(window.innerHeight - header.height) === calibratedArea.current.height) return;
+      cancel.current = true;
+      setError("Cambió el área de exhibición. Repite la calibración o finaliza la sesión en curso.");
+      if (phase !== "running") setPhase("setup");
+    };
+    window.addEventListener("resize", windowResize);
     document.addEventListener("visibilitychange", visibility);
     document.addEventListener("fullscreenchange", resize);
     return () => {
+      window.removeEventListener("resize", windowResize);
       document.removeEventListener("visibilitychange", visibility);
       document.removeEventListener("fullscreenchange", resize);
     };
@@ -279,8 +318,28 @@ function Exhibition({ id, onExit, onBack }) {
         </Button>
       </div>
     );
+  const track = stream?.getVideoTracks()[0];
+  const setupRequirements = [];
+  if (!study.slots.length) setupRequirements.push("Selecciona al menos un anuncio.");
+  if (!captureReady || track?.readyState !== "live" || track.muted)
+    setupRequirements.push("Conecta una cámara con señal.");
+  if (!status?.enabled || !status?.mediapipe)
+    setupRequirements.push("Habilita el seguimiento de mirada con MediaPipe.");
+  if (study.with_emotions && (!status?.weights || !status?.torch))
+    setupRequirements.push("Carga el modelo de expresiones y PyTorch.");
+  const startRequirements = [...setupRequirements];
+  if (phase !== "ready" || !study.calibrated || study.status !== "ready")
+    startRequirements.push("Completa la calibración de mirada.");
   return (
     <div className="exhibition" ref={display}>
+      {editingAds && (
+        <StudyAdEditor study={study} ads={ads} onAdSaved={onAdSaved}
+          onClose={() => setEditingAds(false)} onSave={(updated) => {
+            setStudy(updated);
+            onStudySaved(updated);
+            setEditingAds(false);
+          }} />
+      )}
       <canvas ref={canvas} hidden />
       <video
         className="capturevideo"
@@ -296,7 +355,7 @@ function Exhibition({ id, onExit, onBack }) {
         <div>
           <strong>{study.name}</strong>
           <small>
-            Una persona · {study.slots.length} anuncio(s) · Mirada calibrada
+            Una persona · {study.slots.length} anuncio(s)
           </small>
         </div>
         <div className="exhibitactions">
@@ -312,13 +371,13 @@ function Exhibition({ id, onExit, onBack }) {
             icon={Square}
             onClick={stop}
           >
-            {phase === "running" ? "Finalizar sesión" : "Cerrar sesión"}
+            {study.status === "running" ? "Finalizar sesión" : "Cancelar preparación"}
           </Button>
         </div>
       </header>
       <ErrorBox message={error} />
       {phase === "calibrating" ? (
-        <div className="calibrationarea">
+        <div className="calibrationarea" ref={calibrationArea}>
           <div className="calibrationnote">
             <Target size={20} />
             <h2>Sigue el punto con la mirada</h2>
@@ -350,7 +409,7 @@ function Exhibition({ id, onExit, onBack }) {
         </div>
       ) : phase === "running" ? (
         <div className="exhibitstage">
-          <AdGrid slots={study.slots} />
+          <AdGrid slots={study.slots} columns={studyColumns(study)} />
           <div className="livepill">
             <span className={"online " + (!sample?.valid ? "warning" : "")} />
             {sample?.valid
@@ -368,6 +427,7 @@ function Exhibition({ id, onExit, onBack }) {
       ) : (
         <main className="setup">
           <div className="setupheading">
+            {themeControl}
             <span className="eyebrow">ANTES DE EMPEZAR</span>
             <h1>
               {phase === "ready"
@@ -449,8 +509,14 @@ function Exhibition({ id, onExit, onBack }) {
                 </span>
               </div>
               <div className="setuppreview">
-                <AdGrid slots={study.slots} />
+                <AdGrid slots={study.slots} columns={studyColumns(study)} />
               </div>
+              {phase === "setup" && study.status === "draft" &&
+                study.owner_id === ownerId && (
+                <Button className="secondary" disabled={busy} onClick={() => setEditingAds(true)}>
+                  Modificar anuncios
+                </Button>
+              )}
               <div className="visionstatus">
                 <span
                   className={"online " + (!status?.mediapipe ? "warning" : "")}
@@ -476,37 +542,23 @@ function Exhibition({ id, onExit, onBack }) {
               </div>
               {study.status === "running" ? (
                 <Button className="full" onClick={stop}>
-                  Finalizar sesión abierta
+                  Finalizar sesión
                 </Button>
               ) : (
                 <>
-                  <Button
-                    className="full"
-                    disabled={
-                      !captureReady ||
-                      busy ||
-                      !status?.enabled ||
-                      !status?.mediapipe ||
-                      (study.with_emotions &&
-                        (!status?.weights || !status?.torch))
-                    }
-                    onClick={phase === "ready" ? run : calibrate}
-                    icon={phase === "ready" ? Play : Target}
-                  >
-                    {busy
-                      ? "Preparando…"
-                      : phase === "ready"
-                        ? "Iniciar exhibición"
-                        : "Calibrar mirada · 9 puntos"}
+                  <Button className="secondary full" icon={Target} onClick={calibrate}
+                    disabled={busy || setupRequirements.length > 0}>
+                    {phase === "ready" ? "Repetir calibración" : "Calibrar mirada · 9 puntos"}
                   </Button>
-                  {phase === "ready" && (
-                    <button
-                      className="textbtn recalin"
-                      onClick={calibrate}
-                      disabled={busy}
-                    >
-                      Repetir calibración
-                    </button>
+                  <Button className="full" icon={Play} onClick={run}
+                    aria-describedby={startRequirements.length ? "start-requirements" : undefined}
+                    disabled={busy || startRequirements.length > 0}>
+                    Iniciar exhibición
+                  </Button>
+                  {startRequirements.length > 0 && (
+                    <ul id="start-requirements" className="small muted" aria-label="Pendiente para iniciar">
+                      {startRequirements.map((reason) => <li key={reason}>{reason}</li>)}
+                    </ul>
                   )}
                 </>
               )}

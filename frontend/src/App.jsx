@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from "react";
+import React, { useState, useEffect, useLayoutEffect, useCallback } from "react";
 import {
   ArrowRight,
   BarChart3,
@@ -18,12 +18,36 @@ import { api, post } from "./api";
 import { Brand, Button, ErrorBox, Stat, Modal } from "./components/ui";
 import { Login } from "./pages/Login";
 import { Ads, AdModal } from "./pages/Ads";
-import { SessionTable, StudyModal } from "./pages/Sessions";
+import { SessionTable, StudyList, StudyModal } from "./pages/Sessions";
 import { Results } from "./pages/Results";
 import { Exhibition } from "./pages/Exhibition";
 import { UserModal } from "./pages/Users";
 
 function App() {
+  const [theme, setTheme] = useState(() => {
+    try {
+      return localStorage.getItem("neuroia.theme") === "dark" ? "dark" : "light";
+    } catch {
+      return "light";
+    }
+  });
+  useLayoutEffect(() => {
+    document.documentElement.dataset.theme = theme;
+  }, [theme]);
+  function changeTheme(next) {
+    setTheme(next);
+    try {
+      localStorage.setItem("neuroia.theme", next);
+    } catch {
+      // El tema sigue disponible en esta pestaña si el navegador bloquea el almacenamiento.
+    }
+  }
+  const themeControl = (
+    <div className="theme-control" role="group" aria-label="Apariencia">
+      <button type="button" aria-pressed={theme === "light"} onClick={() => changeTheme("light")}>Claro</button>
+      <button type="button" aria-pressed={theme === "dark"} onClick={() => changeTheme("dark")}>Oscuro</button>
+    </div>
+  );
   const [user, setUser] = useState(undefined),
     [route, setRoute] = useState(location.hash.slice(1) || "overview"),
     [error, setError] = useState(""),
@@ -85,6 +109,7 @@ function App() {
     return (
       <>
         <Login
+          themeControl={themeControl}
           onLogin={(u) => {
             setUser(u);
             go("overview");
@@ -96,7 +121,12 @@ function App() {
   if (route.startsWith("exhibit/"))
     return (
       <Exhibition
+        ownerId={user.id}
+        themeControl={themeControl}
         id={Number(route.split("/")[1])}
+        ads={ads}
+        onAdSaved={(ad) => setAds((list) => [ad, ...list.filter((item) => item.id !== ad.id)])}
+        onStudySaved={(study) => setStudies((list) => list.map((item) => item.id === study.id ? study : item))}
         onExit={async (id) => {
           await refresh();
           go("results/" + id);
@@ -113,6 +143,7 @@ function App() {
   ];
   const selected = route.split("/")[0];
   const finished = studies.filter((s) => s.status === "completed");
+  const removeStudy = (id) => setStudies((list) => list.filter((study) => study.id !== id));
   const title = {
     overview: "Una mirada a tu espacio.",
     ads: "Ideas que merecen ser vistas.",
@@ -187,6 +218,7 @@ function App() {
             </strong>
           </div>
           <div className="profile">
+            {themeControl}
             <span className="localchip">
               <i />
               Entorno local
@@ -303,13 +335,19 @@ function App() {
           {selected === "ads" && (
             <Ads
               ads={ads}
+              onDeleted={(id) => {
+                setAds((list) => list.filter((ad) => ad.id !== id));
+                notify("Anuncio eliminado");
+              }}
               edit={(ad) => setModal({ type: "ad", data: ad })}
               create={() => setModal({ type: "ad" })}
             />
           )}
           {selected === "sessions" && (
-            <SessionTable
+            <StudyList
               studies={studies}
+              ownerId={user.id}
+              onDeleted={removeStudy}
               go={go}
               emptyAction={() => setModal({ type: "study" })}
             />
@@ -318,10 +356,12 @@ function App() {
             (route.includes("/") ? (
               <Results id={Number(route.split("/")[1])} go={go} />
             ) : (
-              <SessionTable
+              <StudyList
                 studies={studies.filter((s) =>
-                  ["completed", "running"].includes(s.status),
+                  ["completed", "cancelled", "running"].includes(s.status),
                 )}
+                ownerId={user.id}
+                onDeleted={removeStudy}
                 go={go}
                 results
               />

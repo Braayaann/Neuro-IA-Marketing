@@ -11,6 +11,7 @@ import {
 import { api } from "../api";
 import { EMO, REASONS, secs } from "../config";
 import { Badge, Empty, Stat, ErrorBox } from "../components/ui";
+import { gridStyle, studyColumns } from "../layout";
 import { GazePoints } from "../components/GazePoints";
 import { OverviewSummary } from "../components/OverviewSummary";
 import { ResultBars, QuadrantSummary } from "../components/ResultBars";
@@ -30,7 +31,9 @@ function Results({ id, go }) {
   }, [id]);
   if (error) return <ErrorBox message={error} />;
   if (!data) return <p>Cargando resultados…</p>;
+  const columns = studyColumns(data.study);
   const selected = data.ads.find((ad) => String(ad.id) === selectedAd);
+  const exportBlock = data.study.export_block_reason;
   return (
     <>
       <div className="resultbar">
@@ -42,32 +45,41 @@ function Results({ id, go }) {
           <h2>{data.study.name}</h2>
           <Badge status={data.study.status} />
         </div>
-        <a
-          className="btn secondary"
-          href={"/api/studies/" + id + "/export.csv"}
-        >
-          <ArrowDownToLine size={17} />
-          Exportar CSV
-        </a>
+        <div>
+          <div className="result-downloads">
+            {[["csv", "Exportar CSV"], ["pdf", "Descargar reporte PDF"]].map(([format, label]) =>
+              exportBlock ? (
+                <button key={format} className="btn secondary" disabled aria-describedby="export-reason">
+                  <ArrowDownToLine size={17} /> {label}
+                </button>
+              ) : (
+                <a key={format} className="btn secondary" href={`/api/studies/${id}/export.${format}`}>
+                  <ArrowDownToLine size={17} /> {label}
+                </a>
+              )
+            )}
+          </div>
+          {exportBlock && <p id="export-reason" className="small muted">{exportBlock}</p>}
+        </div>
       </div>
       <div className="stats">
         <Stat
           title="TIEMPO ESTIMADO VÁLIDO"
-          value={secs(data.estimated_seconds)}
+          value={data.valid_samples ? secs(data.estimated_seconds) : "Sin muestras válidas"}
           icon={Eye}
           detail="Intervalos consecutivos por anuncio"
         />
         <Stat
-          title="MUESTRAS VÁLIDAS"
-          value={data.valid_samples}
+          title="MUESTRAS REGISTRADAS"
+          value={data.total_samples}
           icon={Target}
-          detail={`De ${data.total_samples} muestras registradas`}
+          detail="Fotogramas analizados durante la exhibición"
         />
         <Stat
           title="COBERTURA DE MUESTRAS"
           value={data.valid_ratio + "%"}
           icon={ScanFace}
-          detail="Muestras asignadas a un anuncio"
+          detail={`${data.valid_samples} de ${data.total_samples} muestras válidas`}
         />
       </div>
       {!data.total_samples ? (
@@ -87,7 +99,7 @@ function Results({ id, go }) {
               items={data.ads.map((ad) => ({
                 key: ad.id,
                 label: ad.title,
-                value: ad.seconds,
+                value: ad.samples ? ad.seconds : null,
               }))}
             />
           </section>
@@ -124,20 +136,14 @@ function Results({ id, go }) {
               />
             ) : (
               <>
-                <div className={"gaze-overview n" + data.study.slots.length}>
+                <div className="gaze-overview" style={gridStyle(data.study.slots.length, columns)}>
                   {data.ads.map((ad) => (
                     <div
                       key={ad.id}
                       className="gaze-overview-cell"
                       style={{
-                        gridColumn:
-                          data.study.slots.length === 1
-                            ? 1
-                            : (ad.position % 2) + 1,
-                        gridRow:
-                          data.study.slots.length > 2
-                            ? Math.floor(ad.position / 2) + 1
-                            : 1,
+                        gridColumn: ad.position % columns + 1,
+                        gridRow: Math.floor(ad.position / columns) + 1,
                       }}
                     >
                       <GazePoints
@@ -149,7 +155,7 @@ function Results({ id, go }) {
                       <span className="gaze-overview-title">{ad.title}</span>
                     </div>
                   ))}
-                  {data.study.slots.length === 3 && (
+                  {data.study.slots.length === 3 && columns === 2 && (
                     <div className="gaze-unused">Área sin anuncio</div>
                   )}
                 </div>
@@ -176,7 +182,7 @@ function Results({ id, go }) {
                   items={(selected.quadrants || []).map((zone) => ({
                     key: zone.key,
                     label: zone.label,
-                    value: zone.seconds,
+                    value: selected.samples ? zone.seconds : null,
                   }))}
                 />
                 <QuadrantSummary ad={selected} />
