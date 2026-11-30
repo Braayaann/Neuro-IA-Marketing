@@ -22,3 +22,5 @@ coverage/
 backend/tests/.env
 *.sqlite
 *.sqlite3
+
+*.onnx

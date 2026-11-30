@@ -2,7 +2,7 @@
 
 ## Primera versión web
 
-Portal React, API Flask y PostgreSQL. Incluye cuentas, anuncios, sesiones, calibración de mirada con ambos iris, clasificación de expresiones RMN y resultados con mapa de calor y exportación CSV.
+Portal React, API Flask y PostgreSQL. Incluye cuentas, anuncios, sesiones, calibración de mirada con ambos iris, clasificación de expresiones EfficientNet-B2 y resultados con mapa de calor y exportación CSV.
 
 Desde PowerShell en la raíz del repositorio:
 
@@ -14,7 +14,7 @@ Abre [http://localhost:5000](http://localhost:5000). Las credenciales iniciales 
 
 ## Prototipo de escritorio
 
-Prototipo local para Windows con seguimiento de mirada por iris binocular de MediaPipe o L2CS-Net/Gaze360 y expresiones faciales con RMN. Todos los módulos comparten una cámara.
+Prototipo local para Windows con seguimiento de mirada por iris binocular de MediaPipe o L2CS-Net/Gaze360 y expresiones faciales con EfficientNet-B2. Todos los módulos comparten una cámara.
 
 El seguimiento normaliza los centros de ambos iris (468 y 473) por el ancho de cada ojo y mide la altura respecto al punto medio de sus comisuras. Comprueba la apertura, el ancho en píxeles y la posición del iris respecto a comisuras y párpados. En modo iris también descarta cambios aislados en la diferencia entre ambos ojos antes de utilizar el promedio binocular. La cámara muestra los centros detectados en amarillo. Solo se admite una persona para el seguimiento.
 
@@ -107,7 +107,7 @@ Los eventos `punto_validacion` y `validacion_lista` registran los objetivos de c
 
 El estimador predeterminado sigue siendo `iris`, para conservar la comparación y la ejecución sin cargar torch. L2CS solo se carga cuando lo seleccionas y no descarga archivos al iniciar. Puedes elegir `--dispositivo-mirada cuda` si instalas un PyTorch compatible con CUDA; las dependencias actuales son CPU.
 
-L2CS puede reducir los FPS. Una prueba local de cinco inferencias tras calentamiento, con entrada sintética, promedió aproximadamente 88 ms por inferencia en CPU; no mide el bucle completo ni garantiza 15 FPS. Comprueba `fps` en tus registros, especialmente al ejecutar también RMN. Los pesos preentrenados no garantizan menor error con tu cámara: compara las sesiones y los puntos de comprobación.
+L2CS puede reducir los FPS. Una prueba local de cinco inferencias tras calentamiento, con entrada sintética, promedió aproximadamente 88 ms por inferencia en CPU; no mide el bucle completo ni garantiza 15 FPS. Comprueba `fps` en tus registros, especialmente al ejecutar también EfficientNet-B2. Los pesos preentrenados no garantizan menor error con tu cámara: compara las sesiones y los puntos de comprobación.
 
 ## Instalación
 
@@ -121,18 +121,22 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m mirada.recuperar_pesos
 ```
 
-MediaPipe FaceMesh trae su detector; no necesita el archivo `face_landmarker.task`. Los pesos RMN se guardan en `emociones/pesos/resmasking_net.pth` y quedan fuera de Git, igual que `.venv` y las cachés. La arquitectura en `emociones/rmn_autores` sí es necesaria para cargarlos y conserva la licencia de sus autores.
 
 Los pesos de mirada se guardan en `mirada/pesos/L2CSNet_gaze360.pkl` (95,8 MB decimales), excluidos de Git. `python -m mirada.recuperar_pesos --verificar` comprueba su SHA-256. El enlace original de los autores devolvió 404, por lo que se utiliza una copia pública fijada a una revisión de Hugging Face; `mirada/pesos/procedencia.json` identifica la copia y su hash. No se verificó identidad binaria contra el original inaccesible. La carga utiliza `weights_only=True` y comprueba todas las claves de la arquitectura.
 
 ## Procedencia y límites
 
-`mirada/heatmap.html` deriva del HTML del cliente. `main.py` conserva el fotograma reflejado e incorpora seguimiento binocular relativo, liberación de cámara, calibración y el clasificador RMN. Los clics se habilitan explícitamente. El HTML limita la acumulación cuando deja de recibir movimientos recientes; el mouse físico también dibuja en el mapa. Es una demostración del cursor, no una medición validada del tiempo de atención. Su diseño e imágenes externas requieren conexión a Internet.
+`mirada/heatmap.html` deriva del HTML del cliente. `main.py` conserva el fotograma reflejado e incorpora seguimiento binocular relativo, liberación de cámara, calibración y el clasificador EfficientNet-B2. Los clics se habilitan explícitamente. El HTML limita la acumulación cuando deja de recibir movimientos recientes; el mouse físico también dibuja en el mapa. Es una demostración del cursor, no una medición validada del tiempo de atención. Su diseño e imágenes externas requieren conexión a Internet.
 
-El ajuste usa la señal del estimador seleccionado. Mover o girar la cabeza todavía puede alterar la estimación. `--sin-calibracion` solo se admite con iris y utiliza directamente la señal relativa. RMN clasifica expresiones faciales.
+El ajuste usa la señal del estimador seleccionado. Mover o girar la cabeza todavía puede alterar la estimación. `--sin-calibracion` solo se admite con iris y utiliza directamente la señal relativa. EfficientNet-B2 clasifica expresiones faciales.
 
-RMN: https://github.com/phamquiluan/ResidualMaskingNetwork
+EfficientNet-B2: https://github.com/sb-ai-lab/EmotiEffLib
 Pesos: https://huggingface.co/phamquiluan/ResidualMaskingNetwork
 
 ## SQLite y PythonAnywhere
 La web usa SQLite por defecto. Consulta docs/PYTHONANYWHERE.md.
+
+## Clasificador actual
+EfficientNet-B2 de EmotiEffLib usa ONNX Runtime y pesos de 30,8 MB.
+Descarga con python -m emociones.descargar_pesos. La entrada es RGB de 260 por 260 normalizada con media y desviacion ImageNet. El adaptador conserva las etiquetas del historial.
+Fuente https://github.com/sb-ai-lab/EmotiEffLib

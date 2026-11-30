@@ -160,7 +160,7 @@ describe('Flujos principales del frontend',()=>{
     await u.type(screen.getByLabelText('Nombre de la sesión'),'Sesión de prueba');
     await u.click(screen.getByRole('button',{name:/Segundo/}));
     await u.click(screen.getByRole('button',{name:/Primero/}));
-    await u.click(screen.getByLabelText('Analizar también expresiones faciales con RMN'));
+    await u.click(screen.getByLabelText('Analizar también expresiones faciales con EfficientNet-B2'));
     await u.click(screen.getByRole('button',{name:'Continuar'}));
     await waitFor(()=>expect(created).toHaveBeenCalledOnce());
     expect(created.mock.calls[0][0].ad_ids).toEqual([2,1]);

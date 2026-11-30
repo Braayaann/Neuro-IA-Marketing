@@ -54,7 +54,7 @@ pide permiso de cámara al navegador. Usa localhost o HTTPS.
   degenerado. El portal web usa un ajuste por sesión y la señal binocular.
 - Fotogramas JPEG efímeros de 640 px enviados al servidor local; el servidor
   refleja la imagen igual que `main.py`, detecta hasta dos rostros para rechazar
-  escenas con más de una persona y clasifica recortes de al menos 60 px con RMN.
+  escenas con más de una persona y clasifica recortes de al menos 60 px con EfficientNet-B2.
 - La mirada se proyecta sobre el área de anuncios; **no mueve el cursor** y el
   mouse físico **no genera observaciones**.
 - PostgreSQL conserva calibración, observaciones numéricas y expresión/confianza.
@@ -68,7 +68,7 @@ pide permiso de cámara al navegador. Usa localhost o HTTPS.
 ## Probar una sesión real
 
 1. Inicia sesión y crea dos anuncios. Puedes usar texto o imágenes.
-2. Crea una sesión, selecciona los anuncios y decide si activar RMN.
+2. Crea una sesión, selecciona los anuncios y decide si activar EfficientNet-B2.
 3. Conecta la cámara. Colócala centrada arriba y sitúa una persona aproximadamente
    a un metro, con iluminación uniforme. No abras simultáneamente la aplicación de escritorio.
 4. Calibra en pantalla completa siguiendo los nueve puntos sin mover la cabeza.
@@ -92,7 +92,7 @@ pausas largas y zonas sin anuncio no añaden tiempo. El reloj de captura usa
 Este cálculo es conservador y aproximado: no es fijación ocular validada. El mapa
 representa cantidad de muestras, no segundos por píxel. No se debe interpretar
 como preferencia demostrada o emoción interna. Las expresiones se muestran como
-salida argmax de RMN; no se han inventado umbrales de confianza ni precisión propia.
+salida argmax de EfficientNet-B2; no se han inventado umbrales de confianza ni precisión propia.
 
 ## Preparar otro computador Windows
 
@@ -197,13 +197,13 @@ en producción. Requiere un plan que permita PostgreSQL propio o externo.
    y copia los pesos fuera de Git. La versión de MediaPipe usada requiere Python 3.12.
 2. Configura `DATABASE_URL`, una `SECRET_KEY` aleatoria estable y
    `APP_ENV=production` en `.env` protegido. `VISION_ENABLED=1` solo si el servidor
-   puede cargar MediaPipe y RMN. No incluyas `.local/` ni el servidor PostgreSQL portable.
+   puede cargar MediaPipe y EfficientNet-B2. No incluyas `.local/` ni el servidor PostgreSQL portable.
 3. Aplica `python -m alembic upgrade head` y crea la cuenta con el comando Flask
    `create-admin`, que solicita la contraseña sin guardarla en texto plano.
 4. En el WSGI de PythonAnywhere, añade la ruta del repositorio a `sys.path` e importa
    `from backend.wsgi import application`. Nunca ejecutes `app.run()` allí.
 5. Usa HTTPS y verifica límite de CPU, memoria, tamaño de pesos e inferencia con
-   fotogramas reales antes de comprometer latencia o FPS. La carga de RMN puede
+   fotogramas reales antes de comprometer latencia o FPS. La carga de EfficientNet-B2 puede
    consumir mucha memoria por worker; empieza con uno y valida recursos.
 
 La cámara pertenece al navegador del visitante, no a PythonAnywhere. En local,
@@ -222,4 +222,4 @@ imágenes de anuncios para conservar un historial completo.
 Referencias: [Flask](https://flask.palletsprojects.com/),
 [PostgreSQL en PythonAnywhere](https://help.pythonanywhere.com/pages/Postgres),
 [Flask en PythonAnywhere](https://help.pythonanywhere.com/pages/Flask),
-[RMN](https://github.com/phamquiluan/ResidualMaskingNetwork).
+[EfficientNet-B2](https://github.com/sb-ai-lab/EmotiEffLib).

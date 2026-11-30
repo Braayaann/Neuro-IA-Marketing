@@ -1,1 +1,1 @@
-"""Clasificación de expresiones con RMN."""
+"""Clasificacion de expresiones con EfficientNet-B2 ONNX."""

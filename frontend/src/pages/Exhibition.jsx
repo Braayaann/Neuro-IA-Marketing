@@ -325,8 +325,8 @@ function Exhibition({ id, ownerId, ads, onAdSaved, onStudySaved, onExit, onBack,
     setupRequirements.push("Conecta una cámara con señal.");
   if (!status?.enabled || !status?.mediapipe)
     setupRequirements.push("Habilita el seguimiento de mirada con MediaPipe.");
-  if (study.with_emotions && (!status?.weights || !status?.torch))
-    setupRequirements.push("Carga el modelo de expresiones y PyTorch.");
+  if (study.with_emotions && (!status?.weights || !status?.onnxruntime))
+    setupRequirements.push("Carga el modelo de expresiones y ONNX Runtime.");
   const startRequirements = [...setupRequirements];
   if (phase !== "ready" || !study.calibrated || study.status !== "ready")
     startRequirements.push("Completa la calibración de mirada.");
@@ -525,10 +525,10 @@ function Exhibition({ id, ownerId, ads, onAdSaved, onStudySaved, onExit, onBack,
                 {study.with_emotions && (
                   <span>
                     {" "}
-                    · RMN{" "}
-                    {status?.weights && status?.torch
+                    · EfficientNet-B2{" "}
+                    {status?.weights && status?.onnxruntime
                       ? "disponible"
-                      : "requiere pesos y PyTorch"}
+                      : "requiere pesos y ONNX Runtime"}
                   </span>
                 )}
               </div>

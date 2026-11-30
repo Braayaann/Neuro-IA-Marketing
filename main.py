@@ -1,4 +1,4 @@
-"""Mirada con iris binocular o L2CS-Net, y expresiones RMN. Una sola cámara."""
+"""Mirada con iris binocular o L2CS-Net, y expresiones EfficientNet-B2. Una sola cámara."""
 import argparse
 import json
 from pathlib import Path
@@ -56,7 +56,7 @@ def guardar_perfil(ruta, ajuste, puntos, postura):
 
 
 def clasificar(frame, rostros, modelo):
-    from emociones.rmn_detector import CLASES
+    from emociones.efficientnet import CLASES
     alto, ancho = frame.shape[:2]
     etiquetas = []
     for rostro in rostros:
@@ -96,9 +96,9 @@ def ejecutar(args):
         print(f'Mirada L2CS/Gaze360: {modelo_mirada.dispositivo}. Se requiere calibración de pantalla.')
     modelo = None
     if args.modo != 'mirada':
-        from emociones.rmn_detector import ClasificadorRMN
-        modelo = ClasificadorRMN(BASE/'emociones'/'pesos'/'resmasking_net.pth')
-        print(f'Expresiones RMN: {modelo.dispositivo}')
+        from emociones.efficientnet import ClasificadorExpresiones
+        modelo = ClasificadorExpresiones(BASE/'emociones'/'pesos'/'enet_b2_7.onnx')
+        print(f'Expresiones EfficientNet-B2: {modelo.dispositivo}')
     if args.diagnostico:
         with mp.solutions.face_mesh.FaceMesh(refine_landmarks=True) as detector:
             assert not detector.process(np.zeros((240, 320, 3), np.uint8)).multi_face_landmarks

@@ -247,7 +247,7 @@ function StudyModal({ ads, onClose, created, createAd }) {
           <AdPicker ads={ads} selected={selected} setSelected={setSelected} />
           <label className="checkbox">
             <input type="checkbox" name="emotions" defaultChecked />
-            Analizar también expresiones faciales con RMN
+            Analizar también expresiones faciales con EfficientNet-B2
           </label>
           <div className="infobox">
             <Camera size={19} />

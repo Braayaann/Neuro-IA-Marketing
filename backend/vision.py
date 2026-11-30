@@ -1,4 +1,4 @@
-"""Adaptador web para la señal binocular de MediaPipe y el clasificador RMN.
+"""Adaptador web para la señal binocular de MediaPipe y el clasificador EfficientNet-B2.
 
 No abre cámaras en el servidor ni mueve el mouse. El navegador entrega un JPEG
 efímero; únicamente se guardan los resultados numéricos.
@@ -41,9 +41,9 @@ class Vision:
             else:
                 result['iris'] = iris.tolist()
             if emotions:
-                from emociones.rmn_detector import ClasificadorRMN, CLASES
+                from emociones.efficientnet import ClasificadorExpresiones, CLASES
                 if self.model is None:
-                    self.model = ClasificadorRMN(self.weights)
+                    self.model = ClasificadorExpresiones(self.weights)
                 points = np.array([(v.x*w, v.y*h) for v in p[:468]])
                 lo, hi = points.min(0), points.max(0)
                 margin = .1 * max(hi-lo)

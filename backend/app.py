@@ -68,7 +68,7 @@ def create_app(config=None):
             def sqlite_foreign_keys(connection, record):
                 connection.execute('PRAGMA foreign_keys=ON')
 
-    app.extensions['vision'] = Vision(Path(os.getenv('RUTA_RMN', ROOT/'emociones/pesos/resmasking_net.pth')))
+    app.extensions['vision'] = Vision(Path(os.getenv('RUTA_EXPRESIONES', ROOT/'emociones/pesos/enet_b2_7.onnx')))
     Path(app.config['UPLOAD_DIR']).mkdir(parents=True, exist_ok=True)
     login_attempts = {}
     login_lock = threading.Lock()
@@ -405,7 +405,7 @@ def create_app(config=None):
         import importlib.util
         return jsonify(enabled=app.config['VISION_ENABLED'],
                        mediapipe=bool(importlib.util.find_spec('mediapipe')),
-                       torch=bool(importlib.util.find_spec('torch')),
+                       onnxruntime=bool(importlib.util.find_spec('onnxruntime')),
                        weights=app.extensions['vision'].weights.is_file())
 
     @app.post('/api/studies/<int:sid>/calibration/start')
@@ -444,7 +444,7 @@ def create_app(config=None):
             return app.extensions['vision'].analyze(raw, emotions)
         except (ImportError, FileNotFoundError, RuntimeError) as e:
             app.logger.warning('Visión no disponible: %s', type(e).__name__)
-            problem('No se pudo cargar MediaPipe o RMN. Revisa dependencias y pesos en el servidor.', 503)
+            problem('No se pudo cargar MediaPipe o EfficientNet-B2. Revisa dependencias y pesos en el servidor.', 503)
         except (ValueError, OSError, UnidentifiedImageError):
             problem('No se pudo analizar el fotograma.')
 
