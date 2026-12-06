@@ -12,19 +12,28 @@ import { api } from "../api";
 import { EMO, REASONS, secs } from "../config";
 import { Badge, Empty, Stat, ErrorBox } from "../components/ui";
 import { gridStyle, studyColumns } from "../layout";
-import { GazePoints } from "../components/GazePoints";
+import { GazePoints, POINT_PALETTE } from "../components/GazePoints";
 import { OverviewSummary } from "../components/OverviewSummary";
 import { ResultBars, QuadrantSummary } from "../components/ResultBars";
 
 function Results({ id, go }) {
   const [selectedAd, setSelectedAd] = useState("");
   const [showQuadrants, setShowQuadrants] = useState(false);
+  const [pointColors, setPointColors] = useState({});
   const [data, setData] = useState(null),
     [error, setError] = useState("");
   useEffect(() => {
     setData(null);
     setError("");
     setSelectedAd("");
+    try {
+      const saved = JSON.parse(localStorage.getItem(`neuroia.pointColors.${id}`) || "{}");
+      setPointColors(Object.fromEntries(Object.entries(saved).filter(
+        ([, color]) => typeof color === "string" && Object.hasOwn(POINT_PALETTE, color),
+      )));
+    } catch {
+      setPointColors({});
+    }
     api("/studies/" + id + "/results")
       .then(setData)
       .catch((e) => setError(e.message));
@@ -34,6 +43,21 @@ function Results({ id, go }) {
   const columns = studyColumns(data.study);
   const selected = data.ads.find((ad) => String(ad.id) === selectedAd);
   const exportBlock = data.study.export_block_reason;
+  const pdfColors = new URLSearchParams();
+  for (const ad of data.ads) {
+    const color = pointColors[ad.id];
+    if (color && color !== "dark") pdfColors.set(`point_color_${ad.id}`, color);
+  }
+  const pdfQuery = pdfColors.size ? `?${pdfColors}` : "";
+  function changePointColor(color) {
+    const next = { ...pointColors, [selected.id]: color };
+    setPointColors(next);
+    try {
+      localStorage.setItem(`neuroia.pointColors.${id}`, JSON.stringify(next));
+    } catch {
+      // The current selection is still available for viewing and exporting.
+    }
+  }
   return (
     <>
       <div className="resultbar">
@@ -53,7 +77,7 @@ function Results({ id, go }) {
                   <ArrowDownToLine size={17} /> {label}
                 </button>
               ) : (
-                <a key={format} className="btn secondary" href={`/api/studies/${id}/export.${format}`}>
+                <a key={format} className="btn secondary" href={`/api/studies/${id}/export.${format}${format === "pdf" ? pdfQuery : ""}`}>
                   <ArrowDownToLine size={17} /> {label}
                 </a>
               )
@@ -129,11 +153,23 @@ function Results({ id, go }) {
               ))}
             </select>
             {selected ? (
-              <GazePoints
-                study={data.study}
-                ad={selected}
-                showQuadrants={showQuadrants}
-              />
+              <>
+                <label>
+                  Color de los puntos
+                  <select value={pointColors[selected.id] || "dark"}
+                    onChange={(event) => changePointColor(event.target.value)}>
+                    {Object.entries(POINT_PALETTE).map(([color, { label }]) => (
+                      <option key={color} value={color}>{label}</option>
+                    ))}
+                  </select>
+                </label>
+                <GazePoints
+                  study={data.study}
+                  ad={selected}
+                  showQuadrants={showQuadrants}
+                  color={pointColors[selected.id]}
+                />
+              </>
             ) : (
               <>
                 <div className="gaze-overview" style={gridStyle(data.study.slots.length, columns)}>
@@ -151,6 +187,7 @@ function Results({ id, go }) {
                         study={data.study}
                         compact
                         showQuadrants={showQuadrants}
+                        color={pointColors[ad.id]}
                       />
                       <span className="gaze-overview-title">{ad.title}</span>
                     </div>
@@ -161,8 +198,8 @@ function Results({ id, go }) {
                 </div>
                 <p className="small muted">
                   Cada punto representa una muestra válida de mirada estimada.
-                  Selecciona un anuncio para revisar sus cuadrantes y
-                  expresiones.
+                  Selecciona un anuncio para cambiar el color de sus puntos y revisar sus
+                  cuadrantes y expresiones.
                 </p>
                 {!data.valid_samples && (
                   <p className="small muted" role="status">

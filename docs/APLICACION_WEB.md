@@ -49,8 +49,10 @@ pide permiso de cámara al navegador. Usa localhost o HTTPS.
 - Calibración de 9 objetivos con ambos iris (468 y 473 de FaceMesh), sus
   posiciones relativas a cada ojo y el ajuste lineal del prototipo.
   Se esperan 0,8 s y se recogen al menos diez
-  muestras durante al menos dos segundos por objetivo. Si no hay suficientes
-  muestras en catorce segundos, se solicita repetir. Se rechaza un ajuste
+  muestras durante al menos dos segundos por objetivo. Si pasan cinco segundos
+  sin muestras nuevas o se cumplen catorce segundos con menos de diez muestras,
+  «Continuar este punto» retoma la captura conservando las muestras válidas.
+  Si la persona cambió de postura, puede reiniciar toda la calibración. Se rechaza un ajuste
   degenerado. El portal web usa un ajuste por sesión y la señal binocular.
 - Fotogramas JPEG efímeros de 640 px enviados al servidor local; el servidor
   refleja la imagen igual que `main.py`, detecta hasta dos rostros para rechazar

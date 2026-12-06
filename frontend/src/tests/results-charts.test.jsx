@@ -72,6 +72,30 @@ it("ubica el tercer anuncio en la tercera columna y conserva su punto al selecci
   expect(container.querySelector(".gaze-points circle").getAttribute("cy")).toBe("80%");
 });
 
+it("guarda el color por anuncio y lo envía al PDF de la sesión completa", async () => {
+  api.mockResolvedValue(results());
+  const sessionId = 42;
+  const key = `neuroia.pointColors.${sessionId}`;
+  localStorage.removeItem(key);
+  const first = render(<Results id={sessionId} go={vi.fn()} />);
+  const view = await screen.findByLabelText("Vista del mapa");
+  await userEvent.selectOptions(view, "1");
+  await userEvent.selectOptions(screen.getByLabelText("Color de los puntos"), "cyan");
+  await userEvent.selectOptions(view, "2");
+  await userEvent.selectOptions(screen.getByLabelText("Color de los puntos"), "yellow");
+  expect(screen.getByRole("link", { name: "Descargar reporte PDF" }).getAttribute("href")).toBe(
+    "/api/studies/42/export.pdf?point_color_1=cyan&point_color_2=yellow",
+  );
+  first.unmount();
+
+  const second = render(<Results id={sessionId} go={vi.fn()} />);
+  await screen.findByLabelText("Vista del mapa");
+  const fills = [...second.container.querySelectorAll(".gaze-points circle")]
+    .map((point) => point.getAttribute("fill"));
+  expect(fills).toEqual(["#22d3ee", "#fde047", "#151b18"]);
+  localStorage.removeItem(key);
+});
+
 it("muestra los tres anuncios y cambia los gráficos y puntos al seleccionar uno", async () => {
   api.mockResolvedValue(results());
   const user = userEvent.setup();

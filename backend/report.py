@@ -98,7 +98,16 @@ def summary(pdf, data):
             pdf.drawCentredString(left + 28, top - 14, f'Anuncio {i+1}' if i < len(ads) else 'Vacío')
 
 
-def gaze_map(pdf, study, ad, uploads, top):
+# Keep the color keys and values aligned with GazePoints.jsx.
+POINT_PALETTE = {
+    'dark': ('#151b18', '#ffffff'),
+    'white': ('#ffffff', '#151b18'),
+    'cyan': ('#22d3ee', '#151b18'),
+    'yellow': ('#fde047', '#151b18'),
+}
+
+
+def gaze_map(pdf, study, ad, uploads, top, point_color):
     columns = study['layout_columns']
     rows = math.ceil(len(study['slots']) / columns)
     aspect = ((study['screen_width'] or 1200) / columns) / ((study['screen_height'] or 800) / rows)
@@ -132,8 +141,9 @@ def gaze_map(pdf, study, ad, uploads, top):
         pdf.setFont('Helvetica-Bold', 8)
         pdf.setFillColor(INK)
         pdf.drawCentredString(cx, cy-3, str(i+1))
-    pdf.setFillColor('#151b18')
-    pdf.setStrokeColor('#ffffff')
+    fill, stroke = POINT_PALETTE.get(point_color, POINT_PALETTE['dark'])
+    pdf.setFillColor(fill)
+    pdf.setStrokeColor(stroke)
     pdf.setLineWidth(.65)
     for point in ad['points']:
         px = point['x'] * columns - ad['position'] % columns
@@ -144,13 +154,13 @@ def gaze_map(pdf, study, ad, uploads, top):
     return y
 
 
-def ad_page(pdf, study, ad, uploads):
+def ad_page(pdf, study, ad, uploads, point_color):
     y = paragraph(pdf, ad['title'], HEIGHT - 75, 20, True)
     time = f'{number(ad["seconds"])} segundos estimados' if ad['samples'] else 'Sin muestras válidas'
     count = ad['samples']
     samples_label = '1 muestra válida' if count == 1 else f'{count} muestras válidas'
     y = paragraph(pdf, f'{time}   ·   {samples_label}', y - 5, color=MUTED)
-    y = gaze_map(pdf, study, ad, uploads, y - 14)
+    y = gaze_map(pdf, study, ad, uploads, y - 14, point_color)
     y = paragraph(pdf, 'Cada punto marca una muestra válida. Los números identifican los cuatro cuadrantes.',
                   y - 8, 9, color=MUTED)
     y = paragraph(pdf, 'Tiempo por cuadrante', y - 18, 15, True)
@@ -188,7 +198,7 @@ def ad_page(pdf, study, ad, uploads):
             y -= row_height
 
 
-def session_pdf(data, uploads):
+def session_pdf(data, uploads, point_colors=None):
     stream = io.BytesIO()
     pdf = Canvas(stream, pagesize=A4, pageCompression=1)
     pdf.setTitle('Reporte de sesión - ' + data['study']['name'])
@@ -198,7 +208,8 @@ def session_pdf(data, uploads):
     pdf.showPage()
     for page, ad in enumerate(data['ads'], 2):
         page_header(pdf, f'Anuncio {ad["position"] + 1}', page, total)
-        ad_page(pdf, data['study'], ad, uploads)
+        color = point_colors.get(ad['id']) if point_colors else None
+        ad_page(pdf, data['study'], ad, uploads, color)
         pdf.showPage()
     pdf.save()
     stream.seek(0)

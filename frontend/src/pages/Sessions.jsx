@@ -10,7 +10,7 @@ import {
 import { AdGrid } from "../components/AdGrid";
 import { api, post } from "../api";
 import { AdModal } from "./Ads";
-import { fmtDate } from "../config";
+import { FORM_LIMITS, fmtDate } from "../config";
 import { Badge, Button, Modal, Empty, ErrorBox } from "../components/ui";
 
 function SessionTable({ studies, go, emptyAction, results = false, ownerId, onDelete }) {
@@ -240,9 +240,11 @@ function StudyModal({ ads, onClose, created, createAd }) {
             <input
               name="name"
               required
-              maxLength={140}
+              maxLength={FORM_LIMITS.studyName}
+              pattern={".*\\S.*"}
               placeholder="Ej. Comparación de anuncios · noviembre"
             />
+            <small>Hasta {FORM_LIMITS.studyName} caracteres. Escribe un nombre para la sesión.</small>
           </label>
           <AdPicker ads={ads} selected={selected} setSelected={setSelected} />
           <label className="checkbox">

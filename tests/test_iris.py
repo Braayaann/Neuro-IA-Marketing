@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import numpy as np
 
 from mirada.calibracion import Calibracion, OBJETIVOS
-from mirada.iris import ConsistenciaBinocular, obtener_iris
+from mirada.iris import ConsistenciaBinocular, OJOS, medir_iris_por_ojo, obtener_iris
 
 
 def rostro(posiciones=((.5, .5), (.5, .5)), escala=1., desplazamiento=(0., 0.)):
@@ -22,6 +22,30 @@ def rostro(posiciones=((.5, .5), (.5, .5)), escala=1., desplazamiento=(0., 0.)):
 
 
 class SeguimientoBinocularTest(unittest.TestCase):
+    def test_fila_inferior_con_parpados_entreabiertos(self):
+        for x, _ in OBJETIVOS[-3:]:
+            r = rostro()
+            for iris, izquierda, derecha, superior, inferior in OJOS:
+                centro = r.landmark[iris].x
+                r.landmark[izquierda].x = centro - 9/640
+                r.landmark[derecha].x = centro + 9/640
+                r.landmark[iris].x = centro + (x-.5)*18/640
+                # El iris bajó dos píxeles con el ojo aún abierto (1,7 px / 18 px).
+                r.landmark[iris].y = .5 + 2/480
+                r.landmark[superior].y = .5 + 1/480
+                r.landmark[inferior].y = .5 + 2.7/480
+            np.testing.assert_allclose(obtener_iris([r], (640, 480)), [x, .5 + 2/18])
+            # Una pérdida en un solo ojo basta para descartar el fotograma.
+            r.landmark[374].y = r.landmark[386].y + .5/480
+            ojos, motivo = medir_iris_por_ojo([r], (640, 480))
+            self.assertIsNone(ojos)
+            self.assertEqual(motivo, 'apertura_insuficiente')
+
+    def test_iris_por_debajo_del_parpado_se_descarta(self):
+        r = rostro()
+        r.landmark[473].y = r.landmark[374].y + .02
+        self.assertIsNone(obtener_iris([r], (640, 480)))
+
     def test_descarta_iris_fuera_del_ojo(self):
         r = rostro()
         r.landmark[468].x += .12

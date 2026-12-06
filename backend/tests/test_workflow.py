@@ -45,6 +45,31 @@ def test_auth_csrf_and_roles(client):
     assert client.post('/api/ads',json={'title':'<script>texto</script>'},headers=h).status_code==201
 
 
+def test_form_limits_and_legacy_titles(app, client):
+    from backend.models import Ad
+
+    headers = login(client)
+    for title in ['   ', 'a' * 61, 'Título\x00 inválido']:
+        assert client.post('/api/ads', json={'title': title}, headers=headers).status_code == 400
+    created = client.post('/api/ads', json={'title': f"  {'á' * 60}  "}, headers=headers)
+    assert created.status_code == 201 and created.json['title'] == 'á' * 60
+    aid = created.json['id']
+    legacy_title = 'a' * 140
+    with app.app_context():
+        db.session.get(Ad, aid).title = legacy_title
+        db.session.commit()
+    assert client.patch(f'/api/ads/{aid}', json={'title': legacy_title, 'active': True},
+                        headers=headers).status_code == 200
+    assert client.patch(f'/api/ads/{aid}', json={'title': 'b' * 61},
+                        headers=headers).status_code == 400
+    for name, status in [('  ', 400), ('a' * 81, 400), ('a' * 80, 201)]:
+        assert client.post('/api/studies', json={'name': name, 'ad_ids': [aid]},
+                           headers=headers).status_code == status
+    admin = app.test_client()
+    headers = login(admin, 'admin@test.cl')
+    assert admin.post('/api/users', json={'name': 'a' * 81}, headers=headers).status_code == 400
+
+
 def test_delete_image_ad_preserves_snapshot_and_report(app, client):
     h = login(client)
     ad = client.post('/api/ads', headers=h, data={'title':'Original', 'image':(jpeg(),'a.jpg')}).json

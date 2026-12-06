@@ -6,7 +6,7 @@ efímero; únicamente se guardan los resultados numéricos.
 import threading
 import numpy as np
 
-from mirada.iris import obtener_iris
+from mirada.iris import medir_iris_por_ojo
 
 
 class Vision:
@@ -35,11 +35,9 @@ class Vision:
                 return result
             p = faces[0].landmark
             h, w = frame.shape[:2]
-            iris = obtener_iris(faces, (w, h))
-            if iris is None:
-                result['reason'] = 'iris_invalido'
-            else:
-                result['iris'] = iris.tolist()
+            ojos, result['reason'] = medir_iris_por_ojo(faces, (w, h))
+            if ojos is not None:
+                result['iris'] = ojos.mean(axis=0).tolist()
             if emotions:
                 from emociones.efficientnet import ClasificadorExpresiones, CLASES
                 if self.model is None:

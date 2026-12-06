@@ -2,12 +2,24 @@ import React from "react";
 import { studyColumns } from "../layout";
 import { AdVisual } from "./ui";
 
+// Keep the color keys and values aligned with POINT_PALETTE in backend/report.py.
+export const POINT_PALETTE = {
+  dark: { label: "Oscuro con borde blanco", fill: "#151b18", stroke: "#ffffff" },
+  white: { label: "Blanco con borde oscuro", fill: "#ffffff", stroke: "#151b18" },
+  cyan: { label: "Cian con borde oscuro", fill: "#22d3ee", stroke: "#151b18" },
+  yellow: { label: "Amarillo con borde oscuro", fill: "#fde047", stroke: "#151b18" },
+};
+
 export function GazePoints({
   ad,
   study,
   compact = false,
   showQuadrants = false,
+  color = "dark",
 }) {
+  const { fill, stroke } = Object.hasOwn(POINT_PALETTE, color)
+    ? POINT_PALETTE[color]
+    : POINT_PALETTE.dark;
   const columns = studyColumns(study);
   const rows = Math.ceil(study.slots.length / columns);
   const points = (ad.points || [])
@@ -48,8 +60,8 @@ export function GazePoints({
               cx={`${p.x * 100}%`}
               cy={`${p.y * 100}%`}
               r="1.5"
-              fill="#151b18"
-              stroke="#fff"
+              fill={fill}
+              stroke={stroke}
               strokeWidth="1"
             />
           ))}

@@ -22,7 +22,7 @@ def test_session_pdf(app, client, tmp_path, samples):
         ad = client.post('/api/ads', headers=headers, data={'title': name, 'image': (image, 'foto.png')})
         ids.append(ad.json['id'])
     study = client.post('/api/studies', headers=headers, json={
-        'name': 'Campaña de temporada', 'ad_ids': ids, 'with_emotions': samples}).json
+        'name': 'Campaña de temporada / otoño', 'ad_ids': ids, 'with_emotions': samples}).json
     sid = study['id']
     with app.app_context():
         s = db.session.get(Study, sid)
@@ -40,7 +40,10 @@ def test_session_pdf(app, client, tmp_path, samples):
     result = client.get(base + '/results').json
     response = client.get(base + '/export.pdf')
     assert response.status_code == 200 and response.mimetype == 'application/pdf'
-    assert 'attachment' in response.headers['Content-Disposition']
+    date = study['created_at'][:10]
+    assert response.headers['Content-Disposition'] == (
+        f'attachment; filename=NeuroIA-Reporte-campana-de-temporada-otono-{date}-S{sid}.pdf'
+    )
     file = tmp_path / 'reporte.pdf'
     file.write_bytes(response.data)
     pages = PdfReader(file).pages
@@ -56,6 +59,18 @@ def test_session_pdf(app, client, tmp_path, samples):
         assert chart == ['Alegría', '2', 'Neutral', '1']
         assert '0 segundos estimados' in details[1] and 'Sin muestras válidas' in details[2]
         assert 'Colección mar reunió el mayor' in summary and 'Vacío' in summary
+        first, second, third = (ad['id'] for ad in result['ads'])
+        styled = client.get(base + '/export.pdf', query_string={
+            f'point_color_{first}': 'cyan',
+            f'point_color_{second}': 'yellow',
+            f'point_color_{third}': 'unknown',
+        })
+        assert styled.status_code == 200
+        styled_pages = PdfReader(io.BytesIO(styled.data)).pages
+        for page, expected in zip(styled_pages[1:3], [(34, 211, 238), (253, 224, 71)]):
+            fills = [tuple(round(float(channel) * 255) for channel in values)
+                     for values, operator in page.get_contents().operations if operator == b'rg']
+            assert expected in fills
     else:
         assert all('Sin muestras válidas' in detail and 'desactivado' in detail for detail in details)
     other = app.test_client()

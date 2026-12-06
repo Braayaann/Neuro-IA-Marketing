@@ -20,6 +20,7 @@ function Exhibition({ id, ownerId, ads, onAdSaved, onStudySaved, onExit, onBack,
     [phase, setPhase] = useState("setup"),
     [target, setTarget] = useState(0),
     [count, setCount] = useState(0),
+    [pointPaused, setPointPaused] = useState(false),
     [sample, setSample] = useState(null),
     [elapsed, setElapsed] = useState(0),
     [status, setStatus] = useState(null);
@@ -142,55 +143,67 @@ function Exhibition({ id, ownerId, ads, onAdSaved, onStudySaved, onExit, onBack,
     );
   }
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  async function calibrate() {
-    if (!captureReady) return;
+  async function calibrate(resumePoint = false) {
+    if (!captureReady || busy) return;
     setBusy(true);
     setError("");
+    setPointPaused(false);
     cancel.current = false;
     try {
-      if (display.current.requestFullscreen && !document.fullscreenElement) {
+      if (!resumePoint && display.current.requestFullscreen && !document.fullscreenElement) {
         // Si el navegador deniega pantalla completa, se usa la misma ventana en ambas fases.
         await display.current.requestFullscreen().catch(() => {});
       }
       if (cancel.current || !alive.current) return;
-      flushSync(() => {
-        setPhase("calibrating");
-        setTarget(0);
-        setCount(0);
-        setSample(null);
-      });
-      const area = calibrationArea.current.getBoundingClientRect();
-      calibratedArea.current = { width: Math.round(area.width), height: Math.round(area.height) };
-      await post(`/studies/${id}/calibration/start`, {
-        ...calibratedArea.current,
-        camera_id: camera,
-      });
-      setStudy((current) => ({ ...current, status: "calibrating" }));
-      for (let i = 0; i < 9; i++) {
+      if (!resumePoint) {
+        flushSync(() => {
+          setPhase("calibrating");
+          setTarget(0);
+          setCount(0);
+          setSample(null);
+        });
+        const area = calibrationArea.current.getBoundingClientRect();
+        calibratedArea.current = { width: Math.round(area.width), height: Math.round(area.height) };
+        await post(`/studies/${id}/calibration/start`, {
+          ...calibratedArea.current,
+          camera_id: camera,
+        });
         if (cancel.current || !alive.current) return;
+        setStudy((current) => ({ ...current, status: "calibrating" }));
+      }
+      const first = resumePoint ? target : 0;
+      for (let i = first; i < targets.length; i++) {
+        if (cancel.current || !alive.current) return;
+        let n = resumePoint && i === first ? count : 0;
         setTarget(i);
-        setCount(0);
+        setCount(n);
+        setSample(null);
         await sleep(800);
         const t = performance.now();
-        let n = 0;
+        let lastProgress = t;
         while (
           (n < 10 || performance.now() - t < 2000) &&
+          performance.now() - lastProgress < 5000 &&
           performance.now() - t < 14000
         ) {
           if (cancel.current || !alive.current) return;
           const form = new FormData();
           form.append("target", String(i));
           form.append("frame", await frame(), "frame.jpg");
+          if (cancel.current || !alive.current) return;
           const r = await post(`/studies/${id}/calibration/sample`, form);
+          if (cancel.current || !alive.current) return;
+          if (r.count > n) lastProgress = performance.now();
           n = r.count;
           setCount(n);
           setSample(r);
           await sleep(80);
         }
-        if (n < 10)
-          throw new Error(
-            "No hay suficientes muestras del iris. Mantén el rostro visible y repite la calibración.",
-          );
+        if (cancel.current || !alive.current) return;
+        if (n < 10) {
+          setPointPaused(true);
+          return;
+        }
       }
       const s = await post(`/studies/${id}/calibration/finish`);
       if (alive.current && !cancel.current) {
@@ -199,10 +212,9 @@ function Exhibition({ id, ownerId, ads, onAdSaved, onStudySaved, onExit, onBack,
         setSample(null);
       }
     } catch (e) {
-      if (alive.current) {
-        setError(e.message);
-        setPhase("setup");
-      }
+      if (!alive.current || cancel.current) return;
+      setError(e.message);
+      setPhase("setup");
       if (document.fullscreenElement)
         await document.exitFullscreen().catch(() => {});
     } finally {
@@ -380,14 +392,21 @@ function Exhibition({ id, ownerId, ads, onAdSaved, onStudySaved, onExit, onBack,
         <div className="calibrationarea" ref={calibrationArea}>
           <div className="calibrationnote">
             <Target size={20} />
-            <h2>Sigue el punto con la mirada</h2>
+            <h2>{pointPaused ? "Faltan muestras en este punto" : "Sigue el punto con la mirada"}</h2>
             <p>
-              Sin mover la cabeza. Punto {target + 1} de 9 · {count}/10 muestras
+              Punto {target + 1} de {targets.length} · {Math.min(count, 10)}/10 muestras válidas
             </p>
             <small>
               {REASONS[sample?.reason] ||
-                "Mantén los ojos abiertos y mira al centro del punto."}
+                "Mantén la cabeza quieta y mira al centro del punto."}
             </small>
+            {pointPaused && (
+              <div className="calibrationretry">
+                <Button onClick={() => calibrate(true)} disabled={!captureReady || busy}>Continuar este punto</Button>
+                <small>Si cambiaste de postura, vuelve a empezar.</small>
+                <Button className="secondary" onClick={() => calibrate()} disabled={!captureReady || busy}>Reiniciar calibración</Button>
+              </div>
+            )}
           </div>
           <div
             className="target"
@@ -546,7 +565,7 @@ function Exhibition({ id, ownerId, ads, onAdSaved, onStudySaved, onExit, onBack,
                 </Button>
               ) : (
                 <>
-                  <Button className="secondary full" icon={Target} onClick={calibrate}
+                  <Button className="secondary full" icon={Target} onClick={() => calibrate()}
                     disabled={busy || setupRequirements.length > 0}>
                     {phase === "ready" ? "Repetir calibración" : "Calibrar mirada · 9 puntos"}
                   </Button>

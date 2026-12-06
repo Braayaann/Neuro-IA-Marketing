@@ -146,8 +146,10 @@ describe('Flujos principales del frontend',()=>{
 
   it('guarda el anuncio y devuelve el control al listado',async()=>{
     const saved=vi.fn(),u=userEvent.setup();render(<AdModal saved={saved} onClose={()=>{}}/>);
-    await u.type(screen.getByLabelText('Título del anuncio'),'Mi anuncio');
-    await u.type(screen.getByLabelText('Descripción'),'Mensaje de prueba');
+    const title = screen.getByLabelText(/^Título del anuncio/);
+    expect(title.maxLength).toBe(60);
+    await u.type(title,'Mi anuncio');
+    await u.type(screen.getByLabelText(/^Descripción/),'Mensaje de prueba');
     await u.click(screen.getByRole('button',{name:'Guardar anuncio'}));
     await waitFor(()=>expect(saved).toHaveBeenCalledOnce());
     const body=JSON.parse(requests.find(r=>r.path==='/ads').options.body);
@@ -157,7 +159,9 @@ describe('Flujos principales del frontend',()=>{
   it('conserva el orden de anuncios y el modo seleccionado al crear una sesión',async()=>{
     const u=userEvent.setup(),created=vi.fn();
     render(<StudyModal ads={[{id:1,title:'Primero',color:'#ffffff'},{id:2,title:'Segundo',color:'#ffffff'}]} created={created} onClose={()=>{}}/>);
-    await u.type(screen.getByLabelText('Nombre de la sesión'),'Sesión de prueba');
+    const name = screen.getByLabelText(/^Nombre de la sesión/);
+    expect(name.maxLength).toBe(80);
+    await u.type(name,'Sesión de prueba');
     await u.click(screen.getByRole('button',{name:/Segundo/}));
     await u.click(screen.getByRole('button',{name:/Primero/}));
     await u.click(screen.getByLabelText('Analizar también expresiones faciales con EfficientNet-B2'));

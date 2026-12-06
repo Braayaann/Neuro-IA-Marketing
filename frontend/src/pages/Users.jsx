@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { api } from "../api";
+import { FORM_LIMITS } from "../config";
 import { Button, Modal, ErrorBox } from "../components/ui";
 
 function UserModal({ user, onClose, saved }) {
@@ -38,9 +39,11 @@ function UserModal({ user, onClose, saved }) {
           <input
             name="name"
             required
-            maxLength={100}
+            maxLength={FORM_LIMITS.accountName}
+            pattern={".*\\S.*"}
             defaultValue={user?.name}
           />
+          <small>Hasta {FORM_LIMITS.accountName} caracteres.</small>
         </label>
         <label>
           Correo electrónico
@@ -48,6 +51,7 @@ function UserModal({ user, onClose, saved }) {
             name="email"
             type="email"
             required
+            maxLength={FORM_LIMITS.email}
             defaultValue={user?.email}
           />
         </label>
@@ -58,7 +62,7 @@ function UserModal({ user, onClose, saved }) {
             type="password"
             required={!user}
             minLength={10}
-            maxLength={256}
+            maxLength={FORM_LIMITS.password}
             autoComplete="new-password"
           />
           <small>Mínimo 10 caracteres.</small>

@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { ArrowRight, ShieldCheck } from "lucide-react";
 import { post } from "../api";
+import { FORM_LIMITS } from "../config";
 import { Brand, Button, ErrorBox } from "../components/ui";
 
 function Login({ onLogin, themeControl }) {
@@ -63,6 +64,7 @@ function Login({ onLogin, themeControl }) {
                 required
                 name="email"
                 type="email"
+                maxLength={FORM_LIMITS.email}
                 autoComplete="username"
                 placeholder="tu@correo.cl"
               />
@@ -73,6 +75,7 @@ function Login({ onLogin, themeControl }) {
                 required
                 name="password"
                 type="password"
+                maxLength={FORM_LIMITS.password}
                 autoComplete="current-password"
                 placeholder="Ingresa tu contraseña"
               />

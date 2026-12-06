@@ -8,6 +8,7 @@ import re
 import secrets
 import threading
 import time
+import unicodedata
 from collections import Counter
 from functools import wraps
 from pathlib import Path
@@ -28,6 +29,10 @@ from .vision import Vision
 
 ROOT = Path(__file__).resolve().parents[1]
 MAX_IMAGE_BYTES = 6 * 1024 * 1024
+MAX_AD_TITLE = 60
+MAX_STUDY_NAME = 80
+MAX_ACCOUNT_NAME = 80
+MAX_AD_DESCRIPTION = 500
 load_dotenv(ROOT / '.env')
 
 
@@ -87,6 +92,20 @@ def create_app(config=None):
         if not isinstance(v, str) or len(v.strip()) > length or (required and not v.strip()):
             problem(f'Campo inválido: {key}.')
         return v.strip()
+
+    def form_text(data, key, label, limit, *, previous=None, multiline=False):
+        value = data.get(key, '')
+        if not isinstance(value, str):
+            problem(f'{label} debe ser texto.')
+        value = value.strip()
+        if not value and not multiline:
+            problem(f'Ingresa {label.lower()}.')
+        if len(value) > limit and value != previous:
+            problem(f'{label.capitalize()} admite hasta {limit} caracteres.')
+        controls = r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]' if multiline else r'[\x00-\x1f\x7f-\x9f]'
+        if re.search(controls, value):
+            problem(f'{label.capitalize()} contiene caracteres no válidos.')
+        return value
 
     def integer(v, name, lo=0, hi=1000000000):
         if type(v) is not int or not lo <= v <= hi:
@@ -212,7 +231,7 @@ def create_app(config=None):
             abort(403)
         data = payload()
         u = db.get_or_404(User, uid) if uid else User()
-        name = string(data, 'name', 100)
+        name = form_text(data, 'name', 'el nombre de la cuenta', MAX_ACCOUNT_NAME, previous=u.name)
         email = string(data, 'email', 254).lower()
         if not re.fullmatch(r'[^\s@]+@[^\s@]+\.[^\s@]+', email):
             problem('Correo inválido.')
@@ -250,8 +269,8 @@ def create_app(config=None):
             abort(403)
         multipart = request.mimetype == 'multipart/form-data'
         data = request.form if multipart else payload()
-        ad.title = string(data, 'title', 140)
-        ad.description = string(data, 'description', 500, False)
+        ad.title = form_text(data, 'title', 'el título del anuncio', MAX_AD_TITLE, previous=ad.title)
+        ad.description = form_text(data, 'description', 'la descripción', MAX_AD_DESCRIPTION, multiline=True)
         color = data.get('color', '#c7f36b')
         active = data.get('active', True)
         if multipart and active in ('true', 'false'):
@@ -362,7 +381,8 @@ def create_app(config=None):
         emotions = data.get('with_emotions', True)
         if type(emotions) is not bool:
             problem('Modo de expresiones inválido.')
-        s = Study(owner_id=g.user.id, name=string(data, 'name', 140), with_emotions=emotions)
+        name = form_text(data, 'name', 'el nombre de la sesión', MAX_STUDY_NAME)
+        s = Study(owner_id=g.user.id, name=name, with_emotions=emotions)
         db.session.add(s)
         db.session.flush()
         save_slots(s, ads)
@@ -618,9 +638,13 @@ def create_app(config=None):
     def export_pdf(sid):
         from .report import session_pdf
         s = exportable_study(sid)
-        document = session_pdf(result(s), Path(app.config['UPLOAD_DIR']))
+        point_colors = {slot.id: request.args.get(f'point_color_{slot.id}') for slot in s.slots}
+        document = session_pdf(result(s), Path(app.config['UPLOAD_DIR']), point_colors)
+        ascii_name = unicodedata.normalize('NFKD', s.name).encode('ascii', 'ignore').decode('ascii')
+        title = re.sub(r'[^a-z0-9]+', '-', ascii_name.lower()).strip('-')[:80].rstrip('-') or 'sesion'
+        filename = f'NeuroIA-Reporte-{title}-{s.created_at:%Y-%m-%d}-S{s.id}.pdf'
         return send_file(document, mimetype='application/pdf', as_attachment=True,
-                         download_name=f'neuroia-sesion-{s.id}.pdf')
+                         download_name=filename)
 
     @app.get('/api/studies/<int:sid>/export.csv')
     @auth

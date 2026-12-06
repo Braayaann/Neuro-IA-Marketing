@@ -7,6 +7,7 @@ import {
   Search,
 } from "lucide-react";
 import { api } from "../api";
+import { FORM_LIMITS } from "../config";
 import { AdVisual, Button, Modal, Empty, ErrorBox } from "../components/ui";
 
 function Ads({ ads, edit, create, onDeleted }) {
@@ -207,20 +208,23 @@ function AdModal({ ad, onClose, saved }) {
           <input
             name="title"
             required
-            maxLength={140}
+            maxLength={FORM_LIMITS.adTitle}
+            pattern={".*\\S.*"}
             defaultValue={ad?.title}
             placeholder="Ej. Conecta con lo que viene"
           />
+          <small>Hasta {FORM_LIMITS.adTitle} caracteres. Escribe un título para el anuncio.</small>
         </label>
         <label>
           Descripción
           <textarea
             name="description"
             rows={3}
-            maxLength={500}
+            maxLength={FORM_LIMITS.adDescription}
             defaultValue={ad?.description}
             placeholder="El mensaje que quieres compartir…"
           />
+          <small>Opcional · Hasta {FORM_LIMITS.adDescription} caracteres</small>
         </label>
         <div className="fieldrow">
           <label>

@@ -687,6 +687,10 @@ td .textbtn {
   gap: 12px;
   align-items: center;
 }
+.sessionname strong,
+.resultbar h2 {
+  overflow-wrap: anywhere;
+}
 .sessionname small {
   font-size: 7px;
   display: block;
@@ -1939,8 +1943,23 @@ td .textbtn {
   margin-bottom: 10px;
 }
 .calibrationnote small {
-  font-size: 9px;
-  color: #718a63;
+  font-size: 12px;
+  color: #c0d3b5;
+}
+.calibrationnote:has(.calibrationretry) {
+  z-index: 1;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  background: #182d24;
+  white-space: normal;
+  width: min(92%, 360px);
+}
+.calibrationretry {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  pointer-events: auto;
 }
 .target {
   position: absolute;
@@ -2552,7 +2571,7 @@ td .textbtn {
     font-size: 9px;
   }
   .calibrationnote small {
-    font-size: 7px;
+    font-size: 11px;
   }
   .calibrationnote {
     top: 29%;
